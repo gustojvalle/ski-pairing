@@ -1,0 +1,7 @@
+.expo/
+dist/
+dist-verify/
+node_modules/
+web-build/
+.env
+.env.local

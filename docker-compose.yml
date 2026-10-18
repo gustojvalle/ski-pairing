@@ -1,0 +1,65 @@
+# Local Postgres that mirrors the Supabase runtime as closely as possible:
+# same major version, PostGIS, and the auth/roles surface Supabase provides.
+services:
+  db:
+    image: postgis/postgis:15-3.4
+    container_name: ski_pairing_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ski_pairing
+      # Supabase-like defaults so plans/behaviour match production.
+      TZ: UTC
+      PGTZ: UTC
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - timezone=UTC
+      - -c
+      - log_min_duration_statement=250
+    ports:
+      - "54322:5432"
+    volumes:
+      - ski_pairing_pgdata:/var/lib/postgresql/data
+      # Runs once on an empty volume: creates the Supabase-compatible
+      # roles + auth schema that the migrations depend on.
+      - ./db/bootstrap:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ski_pairing"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Transaction-pooled front door, mirroring Supabase's Supavisor/PgBouncer.
+  # The API talks to this in production-like setups; see docs/CONCURRENCY.md.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p2
+    container_name: ski_pairing_pgbouncer
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: ski_pairing
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "25"
+      MIN_POOL_SIZE: "5"
+      RESERVE_POOL_SIZE: "5"
+      SERVER_RESET_QUERY: DISCARD ALL
+      AUTH_TYPE: scram-sha-256
+      ADMIN_USERS: postgres
+    ports:
+      - "54329:5432"
+
+volumes:
+  ski_pairing_pgdata:

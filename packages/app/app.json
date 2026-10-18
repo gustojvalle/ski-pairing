@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "ski-pairing",
+    "slug": "ski-pairing",
+    "version": "0.1.0",
+    "scheme": "skipairing",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.skipairing.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We check that you are actually at the resort when you RSVP to a meet-up."
+      }
+    },
+    "android": {
+      "package": "com.skipairing.app",
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "public/favicon.svg"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "We check that you are actually at the resort when you RSVP to a meet-up."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

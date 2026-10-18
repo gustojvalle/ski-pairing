@@ -1,0 +1,36 @@
+{
+  "name": "ski-pairing",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Find people to ski and snowboard with.",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/api",
+    "packages/app"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d db && node --env-file-if-exists=.env scripts/wait-for-db.mjs",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && npm run db:up && npm run db:migrate && npm run db:seed",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed.mjs",
+    "build": "npm run build -w @ski/shared && npm run build -w @ski/api",
+    "dev:api": "npm run dev -w @ski/api",
+    "dev:app": "npm run dev -w @ski/app",
+    "typecheck": "npm run typecheck -w @ski/shared && npm run typecheck -w @ski/api && npm run typecheck -w @ski/app",
+    "test": "npm run verify:rls && npm run test -w @ski/api",
+    "verify:rls": "node --env-file-if-exists=.env scripts/verify-rls.mjs",
+    "db:demo": "node --env-file-if-exists=.env scripts/demo.mjs",
+    "resorts:import": "node scripts/import-resorts-osm.mjs"
+  },
+  "devDependencies": {
+    "@rapideditor/country-coder": "^5.6.1",
+    "pg": "^8.13.1",
+    "typescript": "^5.6.3",
+    "tz-lookup": "^6.1.25"
+  }
+}
