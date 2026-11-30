@@ -102,6 +102,29 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
+/**
+ * Gets a fresh access token, or null if the session cannot be renewed. Set by
+ * AuthProvider when Supabase is in use. A token can expire between the
+ * client's refresh timer and the request landing (sleep, clock skew), so a
+ * 401 earns exactly one refresh and retry before we give up on the session.
+ */
+let refresher: (() => Promise<string | null>) | null = null;
+let inflightRefresh: Promise<string | null> | null = null;
+export function setTokenRefresher(fn: (() => Promise<string | null>) | null): void {
+  refresher = fn;
+}
+
+function refreshOnce(): Promise<string | null> {
+  if (!refresher) return Promise.resolve(null);
+  // Many queries 401 at once after a wake-up; they should share one refresh.
+  inflightRefresh ??= refresher()
+    .catch(() => null)
+    .finally(() => {
+      inflightRefresh = null;
+    });
+  return inflightRefresh;
+}
+
 // --- transport -------------------------------------------------------------
 
 type QueryValue = string | number | boolean | undefined | null;
@@ -124,18 +147,30 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function send(path: string, options: RequestOptions, token: string | null): Promise<Response> {
   const { method = 'GET', body, anonymous = false, signal } = options;
 
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (!anonymous && accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (!anonymous && token) headers.Authorization = `Bearer ${token}`;
 
   const init: RequestInit = { method, headers };
   if (body !== undefined) init.body = JSON.stringify(body);
   if (signal) init.signal = signal;
 
-  const response = await fetch(`${API_URL}${path}`, init);
+  return fetch(`${API_URL}${path}`, init);
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const sentWith = options.anonymous ? null : accessToken;
+  let response = await send(path, options, sentWith);
+
+  // The server rejects a bad token before running anything, so resending
+  // (even a POST) after a refresh cannot apply it twice.
+  if (response.status === 401 && sentWith) {
+    const fresh = accessToken !== sentWith ? accessToken : await refreshOnce();
+    if (fresh && fresh !== sentWith) response = await send(path, options, fresh);
+  }
 
   if (response.status === 204) return undefined as T;
 

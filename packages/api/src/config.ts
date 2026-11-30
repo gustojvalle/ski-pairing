@@ -24,6 +24,8 @@ const schema = z.object({
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   ADMIN_DATABASE_URL: z.string().optional(),
+  /** PEM file of the CA that signs the database's certificate (Supabase's own). */
+  DATABASE_CA_CERT: z.string().optional(),
   PGPOOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
   PGPOOL_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(10_000),
   PGPOOL_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).default(5_000),
@@ -54,6 +56,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const config = parsed.data;
   const isProduction = config.NODE_ENV === 'production';
 
+  // Supabase signs with iss = <project url>/auth/v1. Checking it is defence
+  // in depth on top of the signature, so default it rather than skip it.
+  if (config.SUPABASE_URL && !config.SUPABASE_JWT_ISSUER) {
+    config.SUPABASE_JWT_ISSUER = `${config.SUPABASE_URL.replace(/\/+$/, '')}/auth/v1`;
+  }
+
   // Fail fast rather than starting a server that is quietly insecure.
   if (isProduction) {
     if (config.DEV_AUTH_ENABLED) {
@@ -68,12 +76,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (config.CORS_ORIGINS.includes('*')) {
       throw new Error('CORS_ORIGINS cannot be "*" — the API serves credentialed requests.');
     }
-    // The API must never hold a connection that can bypass row-level security.
-    if (/^postgres(ql)?:\/\/(postgres|supabase_admin)[:@]/i.test(config.DATABASE_URL)) {
-      throw new Error(
-        'DATABASE_URL points at a superuser role. Use the `authenticator` role so RLS applies.',
-      );
+    if (!isLocalHost(config.DATABASE_URL) && !config.DATABASE_CA_CERT) {
+      throw new Error('Set DATABASE_CA_CERT: a remote database must be reached over verified TLS.');
     }
+  }
+
+  // The API must never hold a connection that can bypass row-level security.
+  // On Supabase `postgres` has BYPASSRLS, and through the pooler its user name
+  // is spelled `postgres.<project-ref>`.
+  if (['postgres', 'supabase_admin'].includes(databaseRole(config.DATABASE_URL))) {
+    throw new Error(
+      'DATABASE_URL logs in as an admin role, which bypasses RLS. Use the API role ' +
+        '(`npm run db:api-role`; locally, `authenticator`).',
+    );
   }
 
   if (config.DEV_AUTH_ENABLED && !config.DEV_AUTH_SECRET) {
@@ -81,4 +96,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   return { ...config, isProduction };
+}
+
+/** The Postgres role a connection string logs in as, minus Supavisor's `.<ref>`. */
+export function databaseRole(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).username).split('.')[0] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function isLocalHost(url: string): boolean {
+  try {
+    return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
 }

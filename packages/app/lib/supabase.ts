@@ -1,3 +1,4 @@
+import { AppState, Platform } from 'react-native';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { storage } from './storage';
 
@@ -15,14 +16,32 @@ let client: SupabaseClient | null = null;
  */
 export function getSupabase(): SupabaseClient | null {
   if (!supabaseConfigured) return null;
-  client ??= createClient(url, anonKey, {
+  if (client) return client;
+
+  client = createClient(url, anonKey, {
     auth: {
       storage,
       persistSession: true,
       autoRefreshToken: true,
-      // We are not an OAuth redirect target; never parse the URL fragment.
+      // PKCE: redirects carry a one-time `?code=` that is useless without the
+      // verifier kept in this device's storage, never a token in the URL.
+      flowType: 'pkce',
+      // We exchange the code ourselves in app/(auth)/callback.tsx and
+      // app/reset-password.tsx, so there is exactly one place that does it.
       detectSessionInUrl: false,
     },
   });
+
+  // On web supabase-js pauses refresh on tab visibility itself. On native the
+  // timer keeps no promises in the background, so tie it to AppState.
+  if (Platform.OS !== 'web') {
+    const c = client;
+    if (AppState.currentState === 'active') void c.auth.startAutoRefresh();
+    AppState.addEventListener('change', (state) => {
+      if (state === 'active') void c.auth.startAutoRefresh();
+      else void c.auth.stopAutoRefresh();
+    });
+  }
+
   return client;
 }

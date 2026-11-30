@@ -4,6 +4,15 @@
 // this is what checks that the assumption still holds.
 import { withAdmin } from './db.mjs';
 
+function apiRoleName() {
+  try {
+    const user = decodeURIComponent(new URL(process.env.DATABASE_URL ?? '').username);
+    return user.split('.')[0] || 'authenticator';
+  } catch {
+    return 'authenticator';
+  }
+}
+
 const failures = [];
 const check = (ok, message) => {
   if (!ok) failures.push(message);
@@ -12,17 +21,21 @@ const check = (ok, message) => {
 await withAdmin(async (client) => {
   const q = (sql, params) => client.query(sql, params).then((r) => r.rows);
 
-  // 1. The role the API logs in as must be powerless on its own.
-  const [authenticator] = await q(
+  // 1. The role the API logs in as must be powerless on its own. Locally
+  //    that is `authenticator`; on hosted Supabase, `ski_api` (see
+  //    scripts/create-api-role.mjs). Supavisor spells it `<role>.<ref>`.
+  const apiRole = apiRoleName();
+  const [role] = await q(
     `select rolsuper, rolbypassrls, rolcreatedb, rolcreaterole
-       from pg_roles where rolname = 'authenticator'`,
+       from pg_roles where rolname = $1`,
+    [apiRole],
   );
-  check(authenticator, 'role "authenticator" does not exist');
-  if (authenticator) {
-    check(!authenticator.rolsuper, 'authenticator is a superuser');
-    check(!authenticator.rolbypassrls, 'authenticator has BYPASSRLS');
-    check(!authenticator.rolcreatedb, 'authenticator can create databases');
-    check(!authenticator.rolcreaterole, 'authenticator can create roles');
+  check(role, `role "${apiRole}" does not exist`);
+  if (role) {
+    check(!role.rolsuper, `${apiRole} is a superuser`);
+    check(!role.rolbypassrls, `${apiRole} has BYPASSRLS`);
+    check(!role.rolcreatedb, `${apiRole} can create databases`);
+    check(!role.rolcreaterole, `${apiRole} can create roles`);
   }
 
   // 2. It must not own anything, or it would be exempt from its own policies.
@@ -30,7 +43,8 @@ await withAdmin(async (client) => {
     `select c.relname from pg_class c
        join pg_namespace n on n.oid = c.relnamespace
        join pg_roles r on r.oid = c.relowner
-      where n.nspname in ('public', 'app') and r.rolname in ('authenticator', 'authenticated', 'anon')`,
+      where n.nspname in ('public', 'app') and r.rolname in ($1, 'authenticated', 'anon')`,
+    [apiRole],
   );
   check(owned.length === 0, `client roles own objects: ${owned.map((o) => o.relname).join(', ')}`);
 

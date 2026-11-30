@@ -42,9 +42,17 @@ restart the bundler (`--clear` if it sticks).
 Two paths, both ending in an `Authorization: Bearer <token>` header on every
 API call:
 
-- **Supabase** (`@supabase/supabase-js`, email + password). Used when
-  `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are set. Token
-  refreshes are followed through `onAuthStateChange`.
+- **Supabase** (`@supabase/supabase-js`, PKCE flow). Used when
+  `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are set.
+  Email + password, Google and Apple, and password reset. Every redirect
+  (OAuth, the sign-up confirmation email, the reset email) comes back with a
+  one-time `?code=` that is only redeemable on the device that started the
+  flow: `app/(auth)/callback.tsx` redeems it for sign-in, and
+  `app/reset-password.tsx` redeems it for a recovery session and then sets
+  the new password. On web OAuth is a full-page redirect; on native it runs
+  in an `expo-web-browser` auth session. Token refreshes are followed through
+  `onAuthStateChange`, and on native the refresh timer is paused in the
+  background through `AppState`.
 - **Development token.** With `EXPO_PUBLIC_DEV_AUTH=true` the sign-in screen
   offers a button that posts an email to `/v1/auth/dev-token` and stores the
   returned `accessToken`. The API disables that route when
@@ -52,10 +60,12 @@ API call:
 
 Tokens are stored through `lib/storage.ts`, which Metro resolves per platform:
 `storage.web.ts` uses `localStorage` (guarded — private-mode Safari throws) and
-`storage.native.ts` uses `expo-secure-store`. `storage.ts` itself is the shared
+`storage.native.ts` uses `expo-secure-store`, splitting values into chunks
+because a Supabase session is larger than SecureStore's 2048-byte limit. `storage.ts` itself is the shared
 interface plus an in-memory fallback, and is what TypeScript checks against.
 
-A `401` from the API clears the session rather than retrying.
+A `401` from the API triggers one shared token refresh and one retry; if that
+also fails, the session is cleared.
 
 ## The map: one interface, two implementations
 

@@ -16,12 +16,15 @@
     },
     "android": {
       "package": "com.skipairing.app",
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "public/favicon.svg"
+      "favicon": "./assets/favicon.svg"
     },
     "plugins": [
       "expo-router",
@@ -31,7 +34,8 @@
         {
           "locationWhenInUsePermission": "We check that you are actually at the resort when you RSVP to a meet-up."
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": false

@@ -59,6 +59,9 @@ function Gate() {
 
   const target = useMemo(() => {
     if (status === 'loading') return null;
+    // Handles its own signed-in/out states; a recovery session must not be
+    // swept off to onboarding or the map before the new password is set.
+    if (group === 'reset-password') return null;
     if (status === 'signedOut') return inAuth ? null : '/(auth)/sign-in';
 
     // Signed in: wait for the profile before deciding anything.
@@ -71,7 +74,7 @@ function Gate() {
     }
     if (inAuth || inOnboarding || segments.length === 0) return '/(tabs)/map';
     return null;
-  }, [status, inAuth, inOnboarding, me.isPending, me.isError, me.data, segments]);
+  }, [status, group, inAuth, inOnboarding, me.isPending, me.isError, me.data, segments]);
 
   useEffect(() => {
     if (target) router.replace(target);

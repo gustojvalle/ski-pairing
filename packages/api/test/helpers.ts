@@ -8,9 +8,11 @@ import { buildServer } from '../src/server.js';
 
 // Tests run against the real local Postgres. The point of most of them is that
 // the *database* enforces a rule, so mocking it away would test nothing.
+// They read `.env.docker`, not `.env`: `.env` points at the hosted project,
+// and these tests create and delete users and rows.
 export function loadEnv(): void {
   try {
-    const raw = readFileSync(resolve(process.cwd(), '../../.env'), 'utf8');
+    const raw = readFileSync(resolve(process.cwd(), '../../.env.docker'), 'utf8');
     for (const line of raw.split('\n')) {
       const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
       if (!match) continue;
@@ -19,6 +21,23 @@ export function loadEnv(): void {
     }
   } catch {
     // CI may inject the environment directly.
+  }
+  assertLocalDatabase();
+}
+
+function assertLocalDatabase(): void {
+  for (const key of ['DATABASE_URL', 'ADMIN_DATABASE_URL']) {
+    const url = process.env[key];
+    if (!url) continue;
+    let host = '';
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* unparseable: refuse below */
+    }
+    if (!['localhost', '127.0.0.1', '::1', 'db'].includes(host)) {
+      throw new Error(`${key} points at "${host}". Tests only run against a local database.`);
+    }
   }
 }
 

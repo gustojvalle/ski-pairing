@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import type { ConnectionOptions } from 'node:tls';
 import type { Config } from '../config.js';
 
 const { Pool, types } = pg;
@@ -28,9 +30,21 @@ export interface JwtClaims {
   email?: string;
 }
 
+/**
+ * Verified TLS when a CA is configured. Supabase signs with its own root, so
+ * the system trust store alone cannot verify it -- and without this, `pg`
+ * connects in plain text.
+ */
+function tlsOptions(config: Config): ConnectionOptions | undefined {
+  if (!config.DATABASE_CA_CERT) return undefined;
+  return { ca: readFileSync(config.DATABASE_CA_CERT, 'utf8'), rejectUnauthorized: true };
+}
+
 export function createDatabase(config: Config, log?: { error: (o: unknown, m: string) => void }) {
+  const ssl = tlsOptions(config);
   const pool = new Pool({
     connectionString: config.DATABASE_URL,
+    ...(ssl ? { ssl } : {}),
     max: config.PGPOOL_MAX,
     idleTimeoutMillis: config.PGPOOL_IDLE_TIMEOUT_MS,
     connectionTimeoutMillis: config.PGPOOL_CONNECTION_TIMEOUT_MS,
@@ -47,7 +61,12 @@ export function createDatabase(config: Config, log?: { error: (o: unknown, m: st
   pool.on('error', (err) => log?.error({ err }, 'idle postgres client error'));
 
   const admin = config.ADMIN_DATABASE_URL
-    ? new Pool({ connectionString: config.ADMIN_DATABASE_URL, max: 2, application_name: 'ski-pairing-admin' })
+    ? new Pool({
+        connectionString: config.ADMIN_DATABASE_URL,
+        max: 2,
+        application_name: 'ski-pairing-admin',
+        ...(ssl ? { ssl } : {}),
+      })
     : null;
   admin?.on('error', (err) => log?.error({ err }, 'idle admin postgres client error'));
 

@@ -82,16 +82,57 @@ directly, as another user, with the API taken out of the picture.
 ## Going to Supabase
 
 The migrations are plain SQL and reference only what Supabase already provides
-(`auth.users`, `auth.uid()`, the four standard roles), so:
+(`auth.users`, `auth.uid()`, the four standard roles).
+
+`.env` holds the hosted project; `.env.docker` holds the local database, and
+`npm test`, `db:up`, `db:reset` and `db:demo` only ever read that one (the
+test helpers also refuse any non-local host). In `.env`:
+
+- `ADMIN_DATABASE_URL` — the session pooler (port 5432) as `postgres.<ref>`.
+  Migrations and seeds only. `postgres` has BYPASSRLS on Supabase, so the API
+  refuses to start with it.
+- `DATABASE_URL` — the transaction pooler (port 6543) as `ski_api.<ref>`, a
+  role with no BYPASSRLS that owns nothing (`scripts/create-api-role.mjs`).
+  Supabase manages `authenticator`'s password, so we cannot use that.
+- `API_DB_PASSWORD` — the `ski_api` password; must match `DATABASE_URL`.
+- `DATABASE_CA_CERT` — path to Supabase's CA (Dashboard → Database → SSL
+  Configuration → Download certificate). Without it `pg` connects in plain
+  text; with it every connection verifies the server. Also turn on *Enforce
+  SSL on incoming connections* there.
+
+Then:
 
 ```bash
-supabase link --project-ref <ref>
-supabase db push
-psql "$ADMIN_DATABASE_URL" -f db/seed/010_resorts.sql   # db/demo/ is local-only
-psql "$ADMIN_DATABASE_URL" -f db/seed/020_resorts_osm.sql
+npm run db:migrate      # supabase/migrations, tracked in app.schema_migrations
+npm run db:seed         # resorts
+npm run db:api-role     # create/reset ski_api (sends a SCRAM hash, not the password)
+npm run verify:rls      # checks ski_api cannot bypass a policy
 ```
 
-Then point the API at the project: `SUPABASE_URL`, `SUPABASE_JWT_ISSUER`,
+Use either `npm run db:migrate` or `supabase db push`, not both: they track
+applied migrations in different tables.
+
+Under **Settings → Data API**, remove `public` from the exposed schemas (or
+turn the Data API off). The app only talks to Supabase for Auth; everything
+else goes through this API, and there is no reason to offer a second door.
+
+In the Supabase dashboard, under **Authentication**:
+
+- **URL Configuration** — set *Site URL* to the web app's origin and add these
+  *Redirect URLs*: `https://<web-origin>/callback`,
+  `https://<web-origin>/reset-password`, `skipairing://callback`,
+  `skipairing://reset-password` (plus `http://localhost:8081/*` for local web
+  dev). Supabase refuses to redirect anywhere not on this list.
+- **Providers** — enable Google (OAuth client ID/secret from Google Cloud) and
+  Apple (Services ID, team ID, key ID and `.p8` key from Apple Developer). Both
+  use `https://<ref>.supabase.co/auth/v1/callback` as their callback.
+- **Email** — keep *Confirm email* on; the app shows a "check your inbox" state.
+- **JWT Keys** — prefer asymmetric signing keys, so the API checks tokens via
+  JWKS and needs no shared secret.
+
+Then point the app at the project (`EXPO_PUBLIC_SUPABASE_URL`,
+`EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_DEV_AUTH=false`) and the API at
+it: `SUPABASE_URL` (the issuer defaults to `<SUPABASE_URL>/auth/v1`),
 `CORS_ORIGINS`, and a `DATABASE_URL` using the `authenticator` role through the
 pooler. Do not give the API a superuser connection — it would bypass every
 policy in the schema, and `npm run verify:rls` will tell you so.
