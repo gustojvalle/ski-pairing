@@ -27,8 +27,7 @@ import {
   softDeleteProfile,
   updateProfile,
 } from '../repos/profiles.js';
-import { enforceRateLimit } from '../repos/safety.js';
-import { ensureProfile } from './helpers.js';
+import { assertAvatarAllowed, enforceRateLimit, ensureProfile } from './helpers.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 
@@ -47,6 +46,7 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/me', async (request, reply) => {
     const input = parse(createProfileSchema, request.body);
+    assertAvatarAllowed(app.config, input.avatarUrl);
     const profile = await request.withUser(async (db) => {
       const existing = await findMyProfile(db, request.claims!.sub);
       if (existing) throw ApiError.conflict('You already have a profile.');
@@ -57,6 +57,7 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/me', async (request) => {
     const input = parse(updateProfileSchema, request.body);
+    assertAvatarAllowed(app.config, input.avatarUrl);
     const profile = await request.withUser((db) => updateProfile(db, request.claims!.sub, input));
     return { profile };
   });
@@ -115,8 +116,8 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
    */
   app.put('/me/location', async (request) => {
     const ping = parse(locationPingSchema, request.body);
+    await enforceRateLimit(request, 'loc', 60, 60);
     await request.withUser(async (db) => {
-      await enforceRateLimit(db, 'loc', 60, 60);
       await ensureProfile(db, request.claims!.sub);
       await recordLocation(db, request.claims!.sub, ping);
     });
@@ -132,10 +133,8 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
    * anyone hopping between resorts.
    */
   app.delete('/me/location', async (request, reply) => {
-    await request.withUser(async (db) => {
-      await enforceRateLimit(db, 'loc:forget', 5, 86_400);
-      await forgetLocation(db, request.claims!.sub);
-    });
+    await enforceRateLimit(request, 'loc:forget', 5, 86_400);
+    await request.withUser((db) => forgetLocation(db, request.claims!.sub));
     return reply.status(204).send();
   });
 

@@ -46,7 +46,9 @@ export async function searchResorts(db: Db, input: ResortSearchInput): Promise<R
       where name ilike '%' || $1 || '%' or slug ilike '%' || $1 || '%'
       order by (lower(name) like lower($1) || '%') desc, name
       limit $2`,
-    [input.query ?? '', input.limit],
+    // Escape LIKE's own wildcards: a search for "%" or "_" is a literal
+    // character, not "match everything".
+    [(input.query ?? '').replace(/[\\%_]/g, '\\$&'), input.limit],
   );
   return rows.map(toResort);
 }

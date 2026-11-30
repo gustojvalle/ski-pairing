@@ -24,6 +24,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     claims: JwtClaims | null;
+    /** Why a presented token was refused; surfaced by requireAuth. */
+    authError: ApiError | null;
     /** Runs a handler in one transaction as the signed-in user, with RLS on. */
     withUser: <T>(fn: (db: Db) => Promise<T>) => Promise<T>;
   }
@@ -31,14 +33,29 @@ declare module 'fastify' {
 
 export async function buildServer(config: Config): Promise<FastifyInstance> {
   const app = Fastify({
-    trustProxy: config.TRUST_PROXY,
+    // A hop count trusts exactly that many proxies in front of us (the same
+    // rule proxy-addr applies to a number; Fastify's types just lack it).
+    trustProxy:
+      typeof config.TRUST_PROXY === 'number'
+        ? (_address: string, hop: number) => hop < (config.TRUST_PROXY as number)
+        : config.TRUST_PROXY,
     bodyLimit: config.BODY_LIMIT_BYTES,
     genReqId: () => randomUUID(),
-    disableRequestLogging: false,
     logger: {
       level: config.LOG_LEVEL,
       // Anything that could carry a token, a contact handle or a coordinate
-      // is removed before a line is written.
+      // is removed before a line is written. Positions travel in query strings
+      // (GET /events?lat=..&lng=..), so the logged URL is the path alone --
+      // redacting `req.query.*` would not help, since the default serializer
+      // writes the raw `req.url`.
+      serializers: {
+        req: (req: FastifyRequest) => ({
+          method: req.method,
+          url: req.url.split('?')[0],
+          host: req.host,
+          remoteAddress: req.ip,
+        }),
+      },
       redact: {
         paths: [
           'req.headers.authorization',
@@ -47,8 +64,6 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
           'req.body.accessToken',
           'req.body.lat',
           'req.body.lng',
-          'req.query.lat',
-          'req.query.lng',
           'res.headers["set-cookie"]',
         ],
         censor: '[redacted]',
@@ -64,6 +79,7 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   app.decorate('db', db);
   app.decorate('verifier', verifier);
   app.decorateRequest('claims', null);
+  app.decorateRequest('authError', null);
   app.decorateRequest('withUser', null as never);
 
   await app.register(helmet, {
@@ -89,11 +105,27 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
     maxAge: 600,
   });
 
+  // A presented token is verified here, before anything else runs, so the
+  // limiter below can key on the verified user. A bad token is not refused
+  // yet: public routes ignore it, and requireAuth reports it on private ones.
+  app.addHook('onRequest', async (request) => {
+    const header = request.headers.authorization;
+    if (!header?.startsWith('Bearer ')) return;
+    try {
+      request.claims = await verifier.verify(header.slice('Bearer '.length).trim());
+    } catch (err) {
+      request.authError = isApiError(err) ? err : ApiError.unauthorized();
+    }
+  });
+
   // First line of defence, per instance. The per-user limits that actually
   // matter live in the database (app.consume_rate_limit) so they hold across
-  // however many instances are running.
+  // however many instances are running. Runs at preHandler -- after the
+  // onRequest hook above -- so signed-in callers are keyed by user, not by an
+  // IP they may share (or, behind a misconfigured proxy, spoof).
   await app.register(rateLimit, {
     global: true,
+    hook: 'preHandler',
     max: 300,
     timeWindow: '1 minute',
     keyGenerator: (request) => request.claims?.sub ?? request.ip,
@@ -112,9 +144,8 @@ export async function buildServer(config: Config): Promise<FastifyInstance> {
   });
 
   app.decorate('requireAuth', async (request: FastifyRequest) => {
-    const header = request.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) throw ApiError.unauthorized();
-    request.claims = await app.verifier.verify(header.slice('Bearer '.length).trim());
+    if (request.authError) throw request.authError;
+    if (!request.claims) throw ApiError.unauthorized();
   });
 
   app.setNotFoundHandler(async (request, reply) => {

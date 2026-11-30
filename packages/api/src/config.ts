@@ -42,7 +42,34 @@ const schema = z.object({
   DEV_AUTH_SECRET: z.string().optional(),
 
   BODY_LIMIT_BYTES: z.coerce.number().int().min(1024).max(1_000_000).default(64 * 1024),
-  TRUST_PROXY: boolish,
+  /**
+   * Which proxies may set X-Forwarded-For. A hop count ("1") or a list of
+   * proxy addresses/CIDRs. Never a blanket "true": that trusts the header from
+   * anyone, and the client IP becomes whatever the client says it is.
+   */
+  TRUST_PROXY: z
+    .string()
+    .optional()
+    .transform((v, ctx): false | number | string[] => {
+      const value = (v ?? '').trim();
+      if (value === '' || value === 'false') return false;
+      if (value === 'true') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Use the number of proxy hops (e.g. 1) or the proxy addresses, not "true".',
+        });
+        return z.NEVER;
+      }
+      if (/^\d+$/.test(value)) return Number(value) === 0 ? false : Number(value);
+      return value.split(',').map((s) => s.trim()).filter(Boolean);
+    }),
+
+  /**
+   * URL prefixes an avatar may point at. Defaults to the project's public
+   * `avatars` Storage bucket. Anything else is a third-party image every
+   * viewer's device would fetch -- a tracking pixel.
+   */
+  AVATAR_URL_PREFIXES: csv,
 });
 
 export type Config = z.infer<typeof schema> & { isProduction: boolean };
@@ -89,6 +116,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'DATABASE_URL logs in as an admin role, which bypasses RLS. Use the API role ' +
         '(`npm run db:api-role`; locally, `authenticator`).',
     );
+  }
+
+  if (config.AVATAR_URL_PREFIXES.length === 0 && config.SUPABASE_URL) {
+    config.AVATAR_URL_PREFIXES = [
+      `${config.SUPABASE_URL.replace(/\/+$/, '')}/storage/v1/object/public/avatars/`,
+    ];
+  }
+  for (const prefix of config.AVATAR_URL_PREFIXES) {
+    if (!/^https?:\/\/[^/]+\/.*\/$/.test(prefix)) {
+      throw new Error(`AVATAR_URL_PREFIXES entries must be absolute URLs ending in "/": ${prefix}`);
+    }
   }
 
   if (config.DEV_AUTH_ENABLED && !config.DEV_AUTH_SECRET) {

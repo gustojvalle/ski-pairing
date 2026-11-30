@@ -68,7 +68,7 @@ Expo client ──► API instance ──► pgBouncer / Supavisor ──► Pos
 `pooler server pool ≤ Postgres max_connections − admin headroom`. On Supabase's
 smaller tiers `max_connections` is 60–90, so the default of 10 per instance
 leaves room for a handful of instances plus migrations and a psql session. Raise
-it when you measure `waiting > 0` in `/v1/health`, not before: a bigger pool
+it when you measure `waiting > 0` in `/v1/health` (pool stats are only shown to a request from the host itself), not before: a bigger pool
 does not make Postgres faster, it just moves the queue.
 
 **Transaction pooling compatibility.** With a pooler in transaction mode, a

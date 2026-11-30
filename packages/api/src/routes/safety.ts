@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parse } from '../http/validate.js';
 import { listBlocked } from '../repos/profiles.js';
-import { blockProfile, createReport, enforceRateLimit, unblockProfile } from '../repos/safety.js';
-import { ensureProfile } from './helpers.js';
+import { blockProfile, createReport, unblockProfile } from '../repos/safety.js';
+import { enforceRateLimit, ensureProfile } from './helpers.js';
 
 const profileIdParam = z.object({ profileId: z.string().uuid() });
 
@@ -33,9 +33,9 @@ export async function safetyRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/reports', async (request, reply) => {
     const input = parse(createReportSchema, request.body);
+    await enforceRateLimit(request, 'report', 20, 86_400);
     const id = await request.withUser(async (db) => {
       await ensureProfile(db, request.claims!.sub);
-      await enforceRateLimit(db, 'report', 20, 86_400);
       return createReport(db, request.claims!.sub, input);
     });
     return reply.status(201).send({ id });

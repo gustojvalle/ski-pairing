@@ -148,11 +148,17 @@ What is here raises the cost:
 
 - The fix must be recent (20 min) and reasonably accurate (2 km).
 - `user_locations` keeps one step of history — the previous fix — and rejects a
-  new one that would need travel faster than 1200 km/h. A naive spoof that
-  teleports from Lisbon to Chamonix is refused; a patient one that moves at a
-  believable speed, or simply waits between fixes, is not.
+  new one that would need travel faster than 1200 km/h. Time is measured with
+  `received_at`, which the database stamps itself: the client's `captured_at`
+  only decides freshness, so backdating a fix cannot make a jump look slow.
+  The error radius a fix claims is capped at 2 km when it is subtracted from
+  the distance. A naive spoof that teleports from Lisbon to Chamonix is
+  refused; a patient one that moves at a believable speed, or simply waits
+  between fixes, is not.
 - Rate limits: 10 event creations per hour, 10 open events per host, 30 joins
-  per hour, all enforced in the shared database limiter.
+  per hour, all enforced in the shared database limiter. A hit is committed in
+  its own transaction before the action runs, so refused attempts (geofence,
+  implausible movement) count too — probing the rules is not free.
 
 **A known way through, stated plainly:** `DELETE /v1/me/location` genuinely
 deletes the row — including the previous fix the plausibility check compares
@@ -228,7 +234,11 @@ until the function is added to the list deliberately.
 - No email verification is enforced by this codebase; that is Supabase Auth's
   job and should be switched on in the project settings.
 - No moderation queue UI — reports land in a table, and someone has to read it.
-- Avatar URLs are accepted as `https://` strings and not fetched or scanned. If
-  you later host uploads, put them behind a bucket with its own policies rather
-  than widening this field.
+- Avatar URLs must start with one of `AVATAR_URL_PREFIXES` (by default the
+  project's public `avatars` Storage bucket). A third-party URL would be a
+  tracking pixel: every viewer's device would fetch it. There is no upload flow
+  yet, and rows written before this check are not rewritten.
+- The Supabase Data API must not expose `public` (see the README). Through it
+  a signed-in user still meets RLS, but skips the API's validation and every
+  rate limit. Check this whenever the hosted project is (re)created.
 - The rate-limit table needs `app.prune_rate_limits()` scheduled, or it grows.

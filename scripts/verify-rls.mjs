@@ -155,7 +155,7 @@ await withAdmin(async (client) => {
     'viewer_can_see_event_pii', 'viewer_shares_revealed_event',
     // settings and pure helpers
     'host_requires_presence', 'join_requires_presence', 'skill_rank',
-    'is_valid_timezone', 'is_authenticated', 'max_plausible_kmh',
+    'is_valid_timezone', 'is_authenticated', 'max_plausible_kmh', 'location_max_accuracy_m',
     'open_event_count', 'blur_point', 'consume_rate_limit',
     // trigger functions (firing a trigger checks the writer's EXECUTE right)
     'touch_updated_at', 'events_before_write', 'events_after_insert',

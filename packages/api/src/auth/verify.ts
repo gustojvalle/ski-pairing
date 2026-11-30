@@ -45,6 +45,11 @@ export function createTokenVerifier(config: Config): TokenVerifier {
     if (role !== undefined && role !== 'authenticated') {
       throw ApiError.unauthorized('Token role is not accepted.');
     }
+    // Supabase anonymous sign-ins also carry role=authenticated. Anyone can
+    // mint one, so they are not an identity this app accepts.
+    if (payload.is_anonymous === true) {
+      throw ApiError.unauthorized('Sign in with an account.');
+    }
     const email = typeof payload.email === 'string' ? payload.email : undefined;
     return email ? { sub, role: 'authenticated', email } : { sub, role: 'authenticated' };
   }

@@ -225,7 +225,9 @@ describe('geofencing', () => {
     created.push(user);
     await putLocation(app, user, FAR_AWAY);
     await pool.query(
-      `update public.user_locations set captured_at = now() - interval '5 hours'
+      `update public.user_locations
+          set captured_at = now() - interval '5 hours',
+              received_at = now() - interval '5 hours'
         where profile_id = $1`,
       [user.id],
     );
@@ -235,6 +237,101 @@ describe('geofencing', () => {
       body: { lat: 45.9237, lng: 6.8694, accuracyM: 10, capturedAt: new Date().toISOString() },
     });
     expect(response.status).toBe(200);
+  });
+
+  it('rejects a jump set up by backdating the previous fix', async () => {
+    const user = await createUser(app);
+    created.push(user);
+
+    // Fix A claims to be seven hours old, so by the client's clock fix B is a
+    // long-haul flight later. The server received both seconds apart.
+    await api(app).put('/v1/me/location', {
+      token: user.token,
+      body: {
+        ...FAR_AWAY,
+        accuracyM: 10,
+        capturedAt: new Date(Date.now() - 7 * 3600_000).toISOString(),
+      },
+    });
+    const response = await api(app).put('/v1/me/location', {
+      token: user.token,
+      body: { ...CHAMONIX, accuracyM: 10, capturedAt: new Date().toISOString() },
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('does not let a huge claimed error radius pay for a jump', async () => {
+    const user = await createUser(app);
+    created.push(user);
+
+    // Paris -> Reims is ~130 km. Two fixes each claiming 100 km of error used
+    // to knock 200 km off, making the jump look like no movement at all.
+    await api(app).put('/v1/me/location', {
+      token: user.token,
+      body: { ...FAR_AWAY, accuracyM: 100_000, capturedAt: new Date().toISOString() },
+    });
+    const response = await api(app).put('/v1/me/location', {
+      token: user.token,
+      body: { lat: 49.2583, lng: 4.0317, accuracyM: 100_000, capturedAt: new Date().toISOString() }, // Reims, ~130 km
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('cannot set received_at itself', async () => {
+    const user = await createUser(app);
+    created.push(user);
+    await putLocation(app, user, FAR_AWAY);
+
+    // Even writing the column directly, as the user, is overwritten.
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local role authenticated');
+      await client.query(`select set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ sub: user.id, role: 'authenticated' }),
+      ]);
+      await client.query(
+        `update public.user_locations set received_at = now() - interval '7 hours'
+          where profile_id = $1`,
+        [user.id],
+      );
+      const { rows } = await client.query<{ age: number }>(
+        `select extract(epoch from now() - received_at) as age
+           from public.user_locations where profile_id = $1`,
+        [user.id],
+      );
+      expect(Number(rows[0]?.age)).toBeLessThan(5);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
+  it('counts refused attempts against the rate limit', async () => {
+    const user = await createUser(app);
+    created.push(user);
+    await putLocation(app, user, FAR_AWAY);
+
+    // Every one of these is refused as implausible. They must still spend
+    // quota, or probing the check would be free.
+    const before = await pool.query<{ hits: number }>(
+      `select coalesce(sum(hits), 0)::int as hits from app.rate_limits
+        where bucket_key = $1`,
+      [`loc:${user.id}`],
+    );
+    for (let i = 0; i < 3; i += 1) {
+      const r = await api(app).put('/v1/me/location', {
+        token: user.token,
+        body: { lat: 35.6762, lng: 139.6503, accuracyM: 10, capturedAt: new Date().toISOString() },
+      });
+      expect(r.status).toBe(400);
+    }
+    const after = await pool.query<{ hits: number }>(
+      `select coalesce(sum(hits), 0)::int as hits from app.rate_limits
+        where bucket_key = $1`,
+      [`loc:${user.id}`],
+    );
+    expect(after.rows[0]!.hits - before.rows[0]!.hits).toBe(3);
   });
 
   // ---- the presence endpoint ---------------------------------------------

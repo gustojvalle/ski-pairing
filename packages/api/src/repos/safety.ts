@@ -48,15 +48,21 @@ export type RateLimitedAction =
   | 'event:join'
   | 'report';
 
-export async function enforceRateLimit(
+/**
+ * Records one hit and says whether the caller is still under the limit.
+ * Run it in its own transaction (see enforceRateLimit in routes/helpers.ts):
+ * inside the request's transaction, a refused action would roll the hit back
+ * and failed attempts would be free.
+ */
+export async function consumeRateLimit(
   db: Db,
   action: RateLimitedAction,
   limit: number,
   windowSeconds: number,
-): Promise<void> {
+): Promise<boolean> {
   const { rows } = await db.query<{ allowed: boolean }>(
     `select app.consume_rate_limit($1, $2, make_interval(secs => $3)) as allowed`,
     [action, limit, windowSeconds],
   );
-  if (!rows[0]?.allowed) throw new ApiError('rate_limited');
+  return rows[0]?.allowed === true;
 }

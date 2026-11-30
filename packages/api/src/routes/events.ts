@@ -19,8 +19,7 @@ import {
   updateEvent,
 } from '../repos/events.js';
 import { recordLocation } from '../repos/presence.js';
-import { enforceRateLimit } from '../repos/safety.js';
-import { ensureProfile } from './helpers.js';
+import { enforceRateLimit, ensureProfile } from './helpers.js';
 
 const idParam = z.object({ id: z.string().uuid() });
 const participantParams = z.object({
@@ -45,9 +44,9 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/events', async (request, reply) => {
     const input = parse(createEventSchema, request.body);
+    await enforceRateLimit(request, 'event:create', 10, 3600);
     const event = await request.withUser(async (db) => {
       await ensureProfile(db, request.claims!.sub);
-      await enforceRateLimit(db, 'event:create', 10, 3600);
       return createEvent(db, request.claims!.sub, input);
     });
     return reply.status(201).send({ event });
@@ -82,10 +81,10 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.post('/events/:id/join', async (request) => {
     const { id } = parse(idParam, request.params);
     const ping = parse(joinEventSchema, request.body ?? {});
+    await enforceRateLimit(request, 'event:join', 30, 3600);
 
     const event = await request.withUser(async (db) => {
       await ensureProfile(db, request.claims!.sub);
-      await enforceRateLimit(db, 'event:join', 30, 3600);
       if (ping.lat !== undefined && ping.lng !== undefined) {
         await recordLocation(db, request.claims!.sub, {
           lat: ping.lat,
