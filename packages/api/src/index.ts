@@ -6,6 +6,7 @@ const app = await buildServer(config);
 
 try {
   await app.listen({ host: config.API_HOST, port: config.API_PORT });
+  app.log.info({ corsOrigins: config.CORS_ORIGINS }, 'CORS allow-list');
 } catch (err) {
   app.log.error({ err }, 'failed to start');
   process.exit(1);

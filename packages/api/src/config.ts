@@ -104,6 +104,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (config.CORS_ORIGINS.includes('*')) {
       throw new Error('CORS_ORIGINS cannot be "*" — the API serves credentialed requests.');
     }
+  }
+
+  // Browsers send Origin as scheme://host[:port] -- no path, no trailing slash.
+  // Compare against that exact form, so "https://x.app/" or a quoted value
+  // still matches instead of silently rejecting every request.
+  config.CORS_ORIGINS = config.CORS_ORIGINS.map(toOrigin);
+
+  if (isProduction) {
     if (!isLocalHost(config.DATABASE_URL) && !config.DATABASE_CA_CERT) {
       throw new Error('Set DATABASE_CA_CERT: a remote database must be reached over verified TLS.');
     }
@@ -135,6 +143,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   return { ...config, isProduction };
+}
+
+/** Normalises a CORS_ORIGINS entry to the exact form a browser sends. */
+export function toOrigin(entry: string): string {
+  const value = entry.replace(/^["']|["']$/g, '').trim();
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`CORS_ORIGINS entry is not a URL: ${entry}`);
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(`CORS_ORIGINS entries must be origins like https://app.example.com, got: ${entry}`);
+  }
+  return url.origin;
 }
 
 /** The Postgres role a connection string logs in as, minus Supavisor's `.<ref>`. */

@@ -9,3 +9,4 @@ dist/
 coverage/
 web-build/
 certs/
+.vercel
