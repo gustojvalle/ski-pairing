@@ -2,6 +2,9 @@
 import { withAdmin, sqlFilesIn } from './db.mjs';
 
 await withAdmin(async (client) => {
+  // The OSM file upserts ~3000 rows in one statement; hosted Supabase's role
+  // default timeout cancels it. This applies to this session only.
+  await client.query("set statement_timeout = '10min'");
   for (const file of sqlFilesIn('db/seed')) {
     process.stdout.write(`seeding ${file.name} ... `);
     await client.query(file.sql);

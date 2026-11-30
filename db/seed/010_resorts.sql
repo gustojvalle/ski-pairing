@@ -67,7 +67,21 @@ from (values
   ('jasna', 'Jasna', 'SK', 'Zilina', 'Europe/Bratislava', 19.5811, 48.9694, 12000),
   ('zakopane', 'Zakopane', 'PL', 'Lesser Poland', 'Europe/Warsaw', 19.9496, 49.2992, 12000),
   ('gudauri', 'Gudauri', 'GE', 'Mtskheta-Mtianeti', 'Asia/Tbilisi', 44.4783, 42.4783, 12000),
-  ('erciyes', 'Erciyes', 'TR', 'Kayseri', 'Europe/Istanbul', 35.55, 38.5333, 12000)
+  ('erciyes', 'Erciyes', 'TR', 'Kayseri', 'Europe/Istanbul', 35.55, 38.5333, 12000),
+  -- Centre of the OSM outline (way/1575511238, added 2026-11-04, after the
+  -- last OSM import): spans Soldeu, El Tarter, Grau Roig and Pas de la Casa.
+  ('grandvalira', 'Grandvalira', 'AD', 'Canillo', 'Europe/Andorra', 1.6735, 42.5485, 15000),
+  -- Sectors people name as where they ski. Region is the linked area, so the
+  -- picker reads "Soldeu -- Grandvalira · AD" and a search for the area finds
+  -- them all. Coordinates are the village/lift base (OSM place nodes).
+  ('pas-de-la-casa', 'Pas de la Casa', 'AD', 'Grandvalira', 'Europe/Andorra', 1.7335, 42.5447, 8000),
+  ('grau-roig', 'Grau Roig', 'AD', 'Grandvalira', 'Europe/Andorra', 1.7018, 42.5369, 8000),
+  ('soldeu', 'Soldeu', 'AD', 'Grandvalira', 'Europe/Andorra', 1.6678, 42.5768, 8000),
+  ('el-tarter', 'El Tarter', 'AD', 'Grandvalira', 'Europe/Andorra', 1.6513, 42.5795, 8000),
+  ('canillo', 'Canillo', 'AD', 'Grandvalira', 'Europe/Andorra', 1.5978, 42.5668, 8000),
+  ('encamp', 'Encamp', 'AD', 'Grandvalira', 'Europe/Andorra', 1.5836, 42.536, 8000),
+  ('pal', 'Pal', 'AD', 'Pal-Arinsal', 'Europe/Andorra', 1.476, 42.5458, 8000),
+  ('arinsal', 'Arinsal', 'AD', 'Pal-Arinsal', 'Europe/Andorra', 1.4844, 42.5721, 8000)
 ) as v(slug, name, country_code, region, timezone, lng, lat, join_radius_m)
 on conflict (slug) do update
   set name          = excluded.name,

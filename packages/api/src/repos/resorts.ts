@@ -44,6 +44,9 @@ export async function searchResorts(db: Db, input: ResortSearchInput): Promise<R
             join_radius_m
        from public.resorts
       where name ilike '%' || $1 || '%' or slug ilike '%' || $1 || '%'
+         -- Region names the linked area (e.g. "Grandvalira"), so searching
+         -- it also lists the sectors people actually ski from.
+         or region ilike '%' || $1 || '%'
       order by (lower(name) like lower($1) || '%') desc, name
       limit $2`,
     // Escape LIKE's own wildcards: a search for "%" or "_" is a literal

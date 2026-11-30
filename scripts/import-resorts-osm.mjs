@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { iso1A2Code } from '@rapideditor/country-coder';
 import tzlookup from 'tz-lookup';
 
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+// Set OVERPASS_URL to use a mirror when the main instance is overloaded.
+const OVERPASS = process.env.OVERPASS_URL ?? 'https://overpass-api.de/api/interpreter';
 const OUT = 'db/seed/020_resorts_osm.sql';
 
 const QUERIES = {
