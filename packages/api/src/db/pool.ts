@@ -36,8 +36,11 @@ export interface JwtClaims {
  * connects in plain text.
  */
 function tlsOptions(config: Config): ConnectionOptions | undefined {
-  if (!config.DATABASE_CA_CERT) return undefined;
-  return { ca: readFileSync(config.DATABASE_CA_CERT, 'utf8'), rejectUnauthorized: true };
+  const cert = config.DATABASE_CA_CERT;
+  if (!cert) return undefined;
+  // Either the PEM itself (hosts that only take env vars, e.g. Railway) or a path to it.
+  const ca = cert.includes('-----BEGIN') ? cert.replace(/\\n/g, '\n') : readFileSync(cert, 'utf8');
+  return { ca, rejectUnauthorized: true };
 }
 
 export function createDatabase(config: Config, log?: { error: (o: unknown, m: string) => void }) {

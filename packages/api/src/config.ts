@@ -24,7 +24,7 @@ const schema = z.object({
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   ADMIN_DATABASE_URL: z.string().optional(),
-  /** PEM file of the CA that signs the database's certificate (Supabase's own). */
+  /** CA that signs the database's certificate (Supabase's own): a PEM file path or the PEM text. */
   DATABASE_CA_CERT: z.string().optional(),
   PGPOOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
   PGPOOL_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(10_000),
@@ -75,7 +75,8 @@ const schema = z.object({
 export type Config = z.infer<typeof schema> & { isProduction: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  // Platforms such as Railway assign the port in PORT.
+  const parsed = schema.safeParse({ ...env, API_PORT: env.API_PORT ?? env.PORT });
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid configuration:\n${problems.join('\n')}`);

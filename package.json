@@ -26,12 +26,14 @@
     "test": "node --env-file=.env.docker scripts/verify-rls.mjs && npm run test -w @ski/api",
     "verify:rls": "node --env-file-if-exists=.env scripts/verify-rls.mjs",
     "db:demo": "node --env-file=.env.docker scripts/demo.mjs",
-    "resorts:import": "node scripts/import-resorts-osm.mjs"
+    "resorts:import": "node scripts/import-resorts-osm.mjs",
+    "start": "npm run start -w @ski/api"
   },
   "devDependencies": {
     "@rapideditor/country-coder": "^5.6.1",
     "pg": "^8.13.1",
     "typescript": "^5.6.3",
     "tz-lookup": "^6.1.25"
-  }
+  },
+  "packageManager": "npm@10.9.2"
 }
